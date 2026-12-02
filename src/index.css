@@ -2,160 +2,147 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ───────────── Design tokens (Cockpit HUD) ─────────────
-   Colours are "R G B" triplets so Tailwind can apply alpha: rgb(var(--c-accent) / 0.4).
-   Edit this block to re-skin the whole app, including the canvas overlay. */
-:root,
-:root[data-theme='dark'] {
-  --c-bg: 5 9 13;
-  --c-surface: 10 20 26;
-  --c-surface-2: 14 30 38;
-  --c-line: 18 72 90;
-  --c-line-strong: 0 150 175;
-  --c-fg: 214 245 255;
-  --c-muted: 138 178 192;
-  --c-accent: 0 229 255;
-  --c-on-accent: 3 24 29;
-  --c-ok: 57 255 136;
-  --c-warn: 255 191 36;
-  --c-alert: 255 59 92;
-  --c-alert-bg: 52 8 20;
-  --c-alert-fg: 255 214 222;
-
-  /* Canvas overlay (drawn on top of video, so bright in both themes) */
-  --c-mesh: 0 229 255;
-  --c-eye: 57 255 136;
-  --c-lips: 255 128 192;
-  --c-iris: 255 191 36;
-  --c-axis-x: 255 59 92;
-  --c-axis-y: 57 255 136;
-  --c-axis-z: 80 160 255;
-
-  --radius: 2px;
-  --glow: 0 0 0 1px rgb(var(--c-accent) / 0.18), 0 0 14px rgb(var(--c-accent) / 0.12);
-  --glow-alert: 0 0 0 1px rgb(var(--c-alert) / 0.6), 0 0 22px rgb(var(--c-alert) / 0.35);
-  --scanline: rgb(0 0 0 / 0.08);
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-display: 'Rajdhani', 'JetBrains Mono', system-ui, sans-serif;
+:root {
+  color-scheme: dark;
 }
 
-:root[data-theme='light'] {
-  --c-bg: 226 237 242;
-  --c-surface: 255 255 255;
-  --c-surface-2: 236 245 249;
-  --c-line: 150 185 198;
-  --c-line-strong: 0 109 134;
-  --c-fg: 8 28 36;
-  --c-muted: 58 90 104;
-  --c-accent: 0 109 134;
-  --c-on-accent: 255 255 255;
-  --c-ok: 8 108 58;
-  --c-warn: 140 82 0;
-  --c-alert: 196 22 52;
-  --c-alert-bg: 255 228 233;
-  --c-alert-fg: 120 6 28;
-
-  --glow: 0 0 0 1px rgb(var(--c-accent) / 0.2), 0 1px 6px rgb(var(--c-accent) / 0.12);
-  --glow-alert: 0 0 0 1px rgb(var(--c-alert) / 0.7), 0 0 14px rgb(var(--c-alert) / 0.3);
-  --scanline: rgb(0 0 0 / 0.04);
+html,
+body,
+#root {
+  min-height: 100%;
 }
 
-@layer base {
-  html {
-    background: rgb(var(--c-bg));
-  }
-  body {
-    margin: 0;
-    background: rgb(var(--c-bg));
-    color: rgb(var(--c-fg));
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    -webkit-font-smoothing: antialiased;
-  }
-  :focus-visible {
-    outline: 2px solid rgb(var(--c-accent));
-    outline-offset: 2px;
-  }
-  input[type='range'] {
-    accent-color: rgb(var(--c-accent));
-    height: 1.25rem;
-  }
-  input[type='checkbox'] {
-    accent-color: rgb(var(--c-accent));
-    width: 1rem;
-    height: 1rem;
-  }
+body {
+  margin: 0;
+  background: #050505;
+  color: #ffffff;
+  font-family: Montserrat, Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 @layer components {
-  .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded border border-line bg-surface-2 px-3 py-1.5
-      text-xs font-medium uppercase tracking-wider text-fg transition-colors
-      hover:border-accent hover:text-accent;
+  .hairline {
+    border: 1px solid rgba(198, 159, 137, 0.25);
   }
-  .btn[aria-pressed='true'],
-  .btn[data-active='true'] {
-    @apply border-accent bg-accent text-on-accent hover:text-on-accent;
+  .panel {
+    @apply hairline bg-card;
   }
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded border border-accent bg-accent px-3 py-2
-      text-xs font-semibold uppercase tracking-wider text-on-accent transition-opacity hover:opacity-90
-      disabled:opacity-60;
+  .glass {
+    background: rgba(17, 17, 17, 0.72);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid rgba(198, 159, 137, 0.25);
   }
-  .pill {
-    @apply inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium uppercase tracking-widest;
+  .eyebrow {
+    @apply font-sans text-[10px] font-medium uppercase tracking-wide2 text-silver;
   }
-  .label-caps {
-    @apply font-display text-xs font-semibold uppercase tracking-[0.18em] text-muted;
+  .btn-white {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-white px-8 py-3.5 font-sans text-sm font-bold uppercase tracking-wide2 text-ink transition hover:bg-rose-hi focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-hi;
   }
-
-  /* Corner brackets around a box (video frame, alert banner) */
-  .brackets {
-    position: relative;
+  .btn-ghost {
+    @apply hairline inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-white transition hover:border-rose hover:text-rose-hi focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-hi;
   }
-  .brackets::before {
-    content: '';
-    position: absolute;
-    inset: -3px;
-    pointer-events: none;
-    z-index: 2;
-    --b: rgb(var(--c-line-strong));
-    background:
-      linear-gradient(var(--b), var(--b)) top left / 18px 2px no-repeat,
-      linear-gradient(var(--b), var(--b)) top left / 2px 18px no-repeat,
-      linear-gradient(var(--b), var(--b)) top right / 18px 2px no-repeat,
-      linear-gradient(var(--b), var(--b)) top right / 2px 18px no-repeat,
-      linear-gradient(var(--b), var(--b)) bottom left / 18px 2px no-repeat,
-      linear-gradient(var(--b), var(--b)) bottom left / 2px 18px no-repeat,
-      linear-gradient(var(--b), var(--b)) bottom right / 18px 2px no-repeat,
-      linear-gradient(var(--b), var(--b)) bottom right / 2px 18px no-repeat;
+  .chip {
+    @apply hairline rounded-full px-3 py-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.16em] text-silver transition hover:border-rose hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-hi disabled:cursor-not-allowed disabled:opacity-30;
   }
-  .brackets[data-alert='true']::before {
-    --b: rgb(var(--c-alert));
+  .chip[aria-pressed='true'] {
+    @apply border-rose bg-gradient-to-b from-rose-hi to-rose text-ink;
   }
-
-  /* Subtle scanline texture, static (no motion) */
-  .scanlines::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    border-radius: inherit;
-    background: repeating-linear-gradient(to bottom, var(--scanline) 0 1px, transparent 1px 3px);
+  .chip[data-selected='true'] {
+    box-shadow: 0 0 0 2px #050505, 0 0 0 3px #E2C2AE;
   }
 }
 
-@keyframes alert-glow {
+/* Rose-gold range sliders */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 1px;
+  background: rgba(198, 159, 137, 0.5);
+}
+input[type='range']::-moz-range-track {
+  height: 1px;
+  background: rgba(198, 159, 137, 0.5);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #E2C2AE 45%, #C69F89);
+  border: 0;
+}
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #E2C2AE 45%, #C69F89);
+  border: 0;
+}
+input[type='range']:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* Starlight glints */
+@keyframes glint {
   0%,
   100% {
-    box-shadow: var(--glow-alert);
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
   }
-  50% {
-    box-shadow: 0 0 0 1px rgb(var(--c-alert) / 0.9), 0 0 34px rgb(var(--c-alert) / 0.55);
+  45%,
+  55% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(45deg);
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .alert-glow {
-    animation: alert-glow 1s ease-in-out infinite;
+.glint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: #fff;
+  text-shadow: 0 0 10px rgba(255, 240, 230, 0.95), 0 0 24px rgba(226, 194, 174, 0.8);
+  animation: glint 3.6s ease-in-out infinite;
+  pointer-events: none;
+  line-height: 1;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(198, 159, 137, 0.35);
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glint,
+  .rise {
+    animation: none;
+  }
+  .glint {
+    opacity: 0.8;
   }
 }

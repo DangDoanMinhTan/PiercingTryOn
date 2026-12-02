@@ -1,84 +1,50 @@
-import type { AlertState } from './cv/alertEngine'
 import type { HeadPose } from './cv/metrics'
 import type { Pt } from './cv/oneEuroFilter'
 
-export interface Settings {
-  earThreshold: number
-  durationSec: number
-  minCutoff: number
-  beta: number
-  marThreshold: number
-  yawnSec: number
-  pitchThreshold: number
-  nodSec: number
-  useFilter: boolean
-  compare: boolean
-  sound: boolean
-}
+export type StyleId = 'hoop' | 'captive' | 'clicker' | 'stud' | 'gem' | 'curved'
+export type MetalId = 'rose' | 'yellow' | 'silver' | 'obsidian'
+export type ZoneId =
+  | 'lobeL' | 'lobeR'
+  | 'upperL' | 'upperR'
+  | 'helixL' | 'helixR'
+  | 'indL' | 'indR'
+  | 'tragL' | 'tragR'
+  | 'septum'
+  | 'nostrilL' | 'nostrilR'
+  | 'browL' | 'browR'
+  | 'labret'
 
-export const DEFAULT_SETTINGS: Settings = {
-  earThreshold: 0.2,
-  durationSec: 1.5,
-  minCutoff: 1.0,
-  beta: 0.05,
-  marThreshold: 0.6,
-  yawnSec: 1.0,
-  pitchThreshold: 20,
-  nodSec: 1.2,
-  useFilter: true,
-  compare: false,
-  sound: false,
+/** "L"/"R" always mean the wearer's left/right. */
+export interface Piercing {
+  zone: ZoneId
+  style: StyleId
+  metal: MetalId
+  scale: number // 0.5 – 2.5
+  dx: number // micro-offset, 0.01 × face width, + = screen right
+  dy: number // micro-offset, 0.01 × face width, + = screen down
+  tilt: number // degrees, + = clockwise on screen
 }
-
-export interface Layers {
-  tessellation: boolean
-  contours: boolean
-  vectors: boolean
-  axes: boolean
-  indices: boolean
-}
-
-export const DEFAULT_LAYERS: Layers = {
-  tessellation: true,
-  contours: true,
-  vectors: true,
-  axes: true,
-  indices: false,
-}
-
-export interface Blend {
-  name: string
-  score: number
-}
+export type Piercings = Partial<Record<ZoneId, Piercing>>
 
 /** Latest processed frame; shared by reference with the canvas renderer (no React re-render). */
 export interface Frame {
   t: number
   w: number
   h: number
-  raw: Pt[] | null
-  filt: Pt[] | null
-  matrix: number[] | null
-  blend: Blend[]
-  earL: number
-  earR: number
-  avgEar: number
-  mar: number
+  pts: Pt[] // smoothed, normalised landmarks
   pose: HeadPose
-  alert: AlertState
-}
-
-export interface HistoryPoint {
-  t: number
-  ear: number
-  mar: number
-  pitch: number
+  confidence: number // 0–100
+  symmetry: number // 0–100
 }
 
 export interface Snapshot {
   frame: Frame | null
-  history: HistoryPoint[]
-  latencyMs: number
   fps: number
-  calibProgress: number
+  latencyMs: number
+}
+
+export interface SessionStats {
+  zones: Partial<Record<ZoneId, number>>
+  metals: Partial<Record<MetalId, number>>
+  captures: number
 }

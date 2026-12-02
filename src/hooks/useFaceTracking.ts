@@ -1,161 +1,95 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision'
 import { initFaceLandmarker, type Delegate } from '../cv/faceLandmarker'
-import type { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { LandmarkFilter } from '../cv/oneEuroFilter'
-import { ear, headPose, LEFT_EYE, mar, RIGHT_EYE } from '../cv/metrics'
-import { AlertEngine } from '../cv/alertEngine'
-import { Calibrator } from '../cv/calibration'
-import { chime } from '../cv/audio'
+import { analyse } from '../cv/analysis'
 import { startTicker } from '../cv/ticker'
-import { HISTORY_SECONDS } from '../config'
-import type { Frame, HistoryPoint, Settings, Snapshot } from '../types'
+import type { Frame, Snapshot } from '../types'
+import type { SourceKind } from './useMedia'
 
 export type Status = 'loading' | 'ready' | 'error'
+type Mode = 'VIDEO' | 'IMAGE'
 
 interface Opts {
   videoRef: React.RefObject<HTMLVideoElement>
-  settings: Settings
-  onCalibrated: (r: { baseline: number; threshold: number }) => void
+  kind: SourceKind | null
+  image: HTMLImageElement | null
 }
 
-export function useFaceTracking({ videoRef, settings, onCalibrated }: Opts) {
+/** Webcam frames run in VIDEO mode (smoothed); uploaded portraits run once in IMAGE mode. */
+export function useFaceTracking({ videoRef, kind, image }: Opts) {
   const [status, setStatus] = useState<Status>('loading')
   const [delegate, setDelegate] = useState<Delegate | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [snap, setSnap] = useState<Snapshot>({ frame: null, history: [], latencyMs: 0, fps: 0, calibProgress: 0 })
+  const [snap, setSnap] = useState<Snapshot>({ frame: null, fps: 0, latencyMs: 0 })
 
   const frameRef = useRef<Frame | null>(null)
-  const settingsRef = useRef(settings)
-  const onCalRef = useRef(onCalibrated)
-  const calibrator = useRef(new Calibrator(2))
-  const calibRequested = useRef(false)
-  settingsRef.current = settings
-  onCalRef.current = onCalibrated
+  const lm = useRef<FaceLandmarker | null>(null)
+  const mode = useRef<Mode>('VIDEO')
+  const busy = useRef(false) // true while a mode switch / image detection is in flight
+  const kindRef = useRef(kind)
+  kindRef.current = kind
+  const filter = useRef(new LandmarkFilter())
+  const ema = useRef<{ conf: number; sym: number } | null>(null)
 
-  const calibrate = useCallback(() => {
-    calibRequested.current = true
-  }, [])
+  const handle = (res: FaceLandmarkerResult, w: number, h: number, t: number, smooth: boolean): Frame | null => {
+    const raw = res.faceLandmarks[0]
+    if (!raw) {
+      filter.current.reset()
+      ema.current = null
+      return null
+    }
+    const pts = raw.map((p) => ({ x: p.x, y: p.y, z: p.z }))
+    const filt = smooth ? filter.current.filter(pts, t, { minCutoff: 1.5, beta: 0.1, dCutoff: 1 }) : pts
+    const m = res.facialTransformationMatrixes?.[0]?.data
+    const a = analyse(filt, pts, m ? Array.from(m) : null, w, h)
+    const k = smooth ? 0.15 : 1
+    const prev = ema.current ?? { conf: a.confidence, sym: a.symmetry }
+    ema.current = { conf: prev.conf + (a.confidence - prev.conf) * k, sym: prev.sym + (a.symmetry - prev.sym) * k }
+    return { t, w, h, pts: filt, pose: a.pose, confidence: ema.current.conf, symmetry: ema.current.sym }
+  }
 
+  const setMode = async (m: Mode) => {
+    if (!lm.current || mode.current === m) return
+    await lm.current.setOptions({ runningMode: m })
+    mode.current = m
+  }
+
+  // model lifecycle + webcam detection loop
   useEffect(() => {
     let cancelled = false
-    let stopTicker: (() => void) | null = null
-    let busy = false
-    let landmarker: FaceLandmarker | null = null
-
-    const filter = new LandmarkFilter()
-    const engine = new AlertEngine()
-    const history: HistoryPoint[] = []
-    let lastVideoTime = -1
-    let lastTs = 0
-    let lastProcessed = 0
-    let fps = 0
-    let latency = 0
-    let lastSnap = 0
-    let hadFace = false
+    let stop: (() => void) | null = null
+    let lastVideoTime = -1, lastTs = 0, lastProcessed = 0, fps = 0, latency = 0, lastSnap = 0
 
     const loop = () => {
-      if (busy) return
-      const video = videoRef.current
-      if (!landmarker || !video || video.readyState < 2 || video.videoWidth === 0) return
-      if (video.currentTime === lastVideoTime) return
-      lastVideoTime = video.currentTime
-      busy = true
-      try {
-        process(video)
-      } finally {
-        busy = false
-      }
-    }
-
-    const process = (video: HTMLVideoElement) => {
-      if (!landmarker) return
-
+      const v = videoRef.current
+      const l = lm.current
+      if (!l || !v || busy.current || kindRef.current !== 'webcam' || mode.current !== 'VIDEO') return
+      if (v.readyState < 2 || v.videoWidth === 0 || v.currentTime === lastVideoTime) return
+      lastVideoTime = v.currentTime
       const nowMs = performance.now()
       const ts = Math.max(nowMs, lastTs + 1)
       lastTs = ts
-      const t = nowMs / 1000
-      const s = settingsRef.current
-
       const t0 = performance.now()
-      const res = landmarker.detectForVideo(video, ts)
+      const res = l.detectForVideo(v, ts)
       latency = latency ? latency * 0.9 + (performance.now() - t0) * 0.1 : performance.now() - t0
-      if (lastProcessed) {
-        const inst = 1000 / Math.max(1, nowMs - lastProcessed)
-        fps = fps ? fps * 0.9 + inst * 0.1 : inst
-      }
+      if (lastProcessed) fps = fps ? fps * 0.9 + (1000 / Math.max(1, nowMs - lastProcessed)) * 0.1 : 1000 / Math.max(1, nowMs - lastProcessed)
       lastProcessed = nowMs
-
-      const size = { w: video.videoWidth, h: video.videoHeight }
-      const raw = res.faceLandmarks[0] ?? null
-
-      if (raw) {
-        hadFace = true
-        const pts = raw.map((p) => ({ x: p.x, y: p.y, z: p.z }))
-        const filt = filter.filter(pts, t, { minCutoff: s.minCutoff, beta: s.beta, dCutoff: 1 })
-        const src = s.useFilter ? filt : pts
-        const earL = ear(src, LEFT_EYE, size)
-        const earR = ear(src, RIGHT_EYE, size)
-        const avgEar = (earL + earR) / 2
-        const marV = mar(src, size)
-        const m = res.facialTransformationMatrixes?.[0]?.data
-        const matrix = m ? Array.from(m) : null
-        const pose = matrix ? headPose(matrix) : { pitch: 0, yaw: 0, roll: 0 }
-
-        if (calibRequested.current) {
-          calibRequested.current = false
-          calibrator.current.begin(t)
-        }
-        const cal = calibrator.current.push(t, avgEar)
-        if (cal) onCalRef.current(cal)
-
-        const alert = engine.update(t, avgEar, marV, pose.pitch, {
-          earThreshold: s.earThreshold,
-          durationSec: s.durationSec,
-          marThreshold: s.marThreshold,
-          yawnSec: s.yawnSec,
-          pitchThreshold: s.pitchThreshold,
-          nodSec: s.nodSec,
-        })
-        if (alert.drowsy && s.sound) chime()
-
-        const blend = (res.faceBlendshapes?.[0]?.categories ?? []).map((c) => ({
-          name: c.categoryName,
-          score: c.score,
-        }))
-        frameRef.current = { t, w: size.w, h: size.h, raw: pts, filt, matrix, blend, earL, earR, avgEar, mar: marV, pose, alert }
-        history.push({ t, ear: avgEar, mar: marV, pitch: pose.pitch })
-      } else {
-        if (hadFace) {
-          engine.reset()
-          filter.reset()
-          hadFace = false
-        }
-        frameRef.current = null
-      }
-      while (history.length && t - history[0].t > HISTORY_SECONDS) history.shift()
-
+      frameRef.current = handle(res, v.videoWidth, v.videoHeight, nowMs / 1000, true)
       if (nowMs - lastSnap > 66) {
         lastSnap = nowMs
-        setSnap({
-          frame: frameRef.current,
-          history: history.slice(),
-          latencyMs: latency,
-          fps,
-          calibProgress: calibrator.current.progress(t),
-        })
+        setSnap({ frame: frameRef.current, fps, latencyMs: latency })
       }
     }
 
     initFaceLandmarker()
       .then((tr) => {
-        if (cancelled) {
-          tr.landmarker.close()
-          return
-        }
-        landmarker = tr.landmarker
+        if (cancelled) return tr.landmarker.close()
+        lm.current = tr.landmarker
+        mode.current = 'VIDEO'
         setDelegate(tr.delegate)
         setStatus('ready')
-        stopTicker = startTicker(loop, 33)
+        stop = startTicker(loop, 33)
       })
       .catch((e: unknown) => {
         if (cancelled) return
@@ -165,10 +99,46 @@ export function useFaceTracking({ videoRef, settings, onCalibrated }: Opts) {
 
     return () => {
       cancelled = true
-      stopTicker?.()
-      landmarker?.close()
+      stop?.()
+      lm.current?.close()
+      lm.current = null
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoRef])
 
-  return { status, delegate, error, snap, frameRef, calibrate }
+  // source switches: webcam → VIDEO mode, portrait → IMAGE mode + a single detection
+  useEffect(() => {
+    if (status !== 'ready') return
+    let cancelled = false
+    frameRef.current = null
+    filter.current.reset()
+    ema.current = null
+    setSnap({ frame: null, fps: 0, latencyMs: 0 })
+    busy.current = true
+    ;(async () => {
+      try {
+        if (kind === 'image' && image) {
+          await setMode('IMAGE')
+          if (cancelled || !lm.current) return
+          const t0 = performance.now()
+          const res = lm.current.detect(image)
+          const latencyMs = performance.now() - t0
+          frameRef.current = handle(res, image.naturalWidth, image.naturalHeight, 0, false)
+          setSnap({ frame: frameRef.current, fps: 0, latencyMs })
+        } else {
+          await setMode('VIDEO')
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e))
+      } finally {
+        busy.current = false
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, kind, image])
+
+  return { status, delegate, error, snap, frameRef }
 }
